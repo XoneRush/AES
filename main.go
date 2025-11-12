@@ -1,5 +1,7 @@
 package main
 
+import "fmt"
+
 // Блок шифруемых данных 32 бита
 var block [32]uint8
 
@@ -15,8 +17,8 @@ func main() {
 		str_for_key string = "this_iss_keyy_256_bits_for_aes32"
 		key256b     [32]uint8
 		input       string = "Hello world!"
-		encrypted   string
-		decrypted   string
+		encrypted   []uint8
+		//decrypted   []uint8
 	)
 
 	copy(key256b[:], []uint8(str_for_key))
@@ -24,23 +26,47 @@ func main() {
 	InitRcon()
 
 	roundKeys := KeyExpansion(key256b[:])
+	encrypted = Encrypt(input, roundKeys)
+
+	fmt.Println(encrypted)
+
+}
+
+func Encrypt(input string, roundKeys []word) []uint8 {
+	// Получаем число, которое добавим к длинне, чтобы было кратно 16
+	padding := 16 - len(input)%16
+
+	// Формируем срез для разделения
+	padded := make([]uint8, len(input)+padding)
+	copy(padded, []uint8(input))
+	result := make([]uint8, len(padded))
+
+	for i := 0; i < len(padded); i += 16 {
+		var block [16]uint8
+		copy(block[:], padded[i:i+16])
+
+		encryptedBlock := AES([16]uint8(block), roundKeys)
+		copy(result[i:], encryptedBlock[:])
+	}
+
+	return result
 }
 
 func AES(input [16]uint8, roundKeys []word) [16]uint8 {
 	state := input
 
-	state = AddRoundKeys(state, roundKeys[0:Nb-1])
+	state = AddRoundKeys(state, roundKeys[0:Nb])
 
-	for i := 1; i < Nr-1; i++ {
+	for i := 1; i < Nr; i++ {
 		state = SubBytes(state)
 		state = ShiftRows(state)
 		state = MixColumns(state)
-		state = AddRoundKeys(state, roundKeys[Nr*Nb:(i+1)*Nb-1])
+		state = AddRoundKeys(state, roundKeys[i*Nb:(i+1)*Nb])
 	}
 
 	state = SubBytes(state)
 	state = ShiftRows(state)
-	state = AddRoundKeys(state, roundKeys[Nr*Nb:(Nr+1)*Nb-1])
+	state = AddRoundKeys(state, roundKeys[Nr*Nb:(Nr+1)*Nb])
 
 	return state
 }
@@ -63,16 +89,16 @@ func words_XOR(src_word, dst_word word) word {
 // Циклический сдвиг по сути, rot - смещение
 // в лекции оно 1, но на всякйи случай вынес в переменную
 func RotWord(w word, rot int) word {
-	var result [4]uint8
+	var result word
 
 	// result[0] = word[(0 + 1) % 4] = word[1]
 	// result[1] = word[(1 + 1) % 4] = word[2]
 	// ...
 	// result[3] = word[(3 + 1) % 4] = word[0]
 	for i := 0; i < 4; i++ {
-		result[i] = w.value[(i+rot)%4]
+		result.value[i] = w.value[(i+rot)%4]
 	}
-	return w
+	return result
 }
 
 // [a0, a1, a2, a3] = [SBox(a0), ... , SBox(a3)]
@@ -92,15 +118,14 @@ func KeyExpansion(key256 []uint8) []word {
 	words := make([]word, Nb*(Nr+1))
 	var temp word
 
-	// Заполнение массива частями ключа
+	// Заполнение первых 8 слов частями ключа
 	for i < Nk {
 		words[i].add(key256[4*i], key256[4*i+1], key256[4*i+2], key256[4*i+3])
 		i++
 	}
 
-	i = Nk
 	// Генерация самого ключа
-	for i < Nb*(Nr-1) {
+	for i := Nk; i < Nb*(Nr+1); i++ {
 		temp = words[i-1]
 
 		// Если i кратно Nk (в случае 256 это 8), то
@@ -116,7 +141,6 @@ func KeyExpansion(key256 []uint8) []word {
 		}
 		words[i] = words_XOR(words[i-Nk], temp)
 
-		i++
 	}
 	return words
 }
