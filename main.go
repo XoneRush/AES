@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Блок шифруемых данных 32 бита
 var block [32]uint8
@@ -18,8 +21,10 @@ func main() {
 		key256b     [32]uint8
 		input       string = "Hello world!"
 		encrypted   []uint8
-		//decrypted   []uint8
+		decrypted   string
 	)
+
+	fmt.Println("Исходное сообщение: ", input)
 
 	copy(key256b[:], []uint8(str_for_key))
 
@@ -28,7 +33,11 @@ func main() {
 	roundKeys := KeyExpansion(key256b[:])
 	encrypted = Encrypt(input, roundKeys)
 
-	fmt.Println(encrypted)
+	fmt.Println("Зашифрованное сообщение: ", encrypted)
+
+	decrypted = Decrypt(encrypted, roundKeys)
+
+	fmt.Println("Расшифрованное сообщение: ", decrypted)
 
 }
 
@@ -45,11 +54,39 @@ func Encrypt(input string, roundKeys []word) []uint8 {
 		var block [16]uint8
 		copy(block[:], padded[i:i+16])
 
-		encryptedBlock := AES([16]uint8(block), roundKeys)
+		encryptedBlock := AES(block, roundKeys)
 		copy(result[i:], encryptedBlock[:])
 	}
 
 	return result
+}
+
+func Decrypt(input []uint8, roundKeys []word) string {
+	temp_res := make([]uint8, len(input)) // Инициализируем срез
+
+	for i := 0; i < len(input); i += 16 {
+		var block [16]uint8
+		copy(block[:], input[i:i+16])
+
+		decryptedBlock := invAES(block, roundKeys)
+		copy(temp_res[i:], decryptedBlock[:])
+	}
+
+	padding := temp_res[len(temp_res)-1]
+	if padding > 0 && padding <= 16 {
+		temp_res = temp_res[:len(temp_res)-int(padding)]
+	}
+
+	fmt.Println("Расшифрованное сообщение в битах: ", temp_res)
+
+	var sb strings.Builder
+	for _, val := range temp_res {
+		if val != 0 { // Игнорируем нулевые байты
+			sb.WriteByte(val)
+		}
+	}
+
+	return sb.String()
 }
 
 func AES(input [16]uint8, roundKeys []word) [16]uint8 {
@@ -71,9 +108,27 @@ func AES(input [16]uint8, roundKeys []word) [16]uint8 {
 	return state
 }
 
-// func invAES() {
-// 	//todo
-// }
+func invAES(input [16]uint8, roundKeys []word) [16]uint8 {
+	state := input
+
+	// Начальный раунд
+	state = AddRoundKeys(state, roundKeys[Nr*Nb:(Nr+1)*Nb])
+
+	// Основные раунды (в обратном порядке)
+	for round := Nr - 1; round > 0; round-- {
+		state = InvShiftRows(state)
+		state = invSubBytes(state)
+		state = AddRoundKeys(state, roundKeys[round*Nb:(round+1)*Nb])
+		state = InvMixColumns(state)
+	}
+
+	// Финальный раунд
+	state = InvShiftRows(state)
+	state = invSubBytes(state)
+	state = AddRoundKeys(state, roundKeys[0:Nb])
+
+	return state
+}
 
 func words_XOR(src_word, dst_word word) word {
 	var xored_word word
